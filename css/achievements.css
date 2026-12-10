@@ -72,6 +72,9 @@
   position: relative;
   z-index: 2; /* nad wysuwanym opisem */
   display: grid;
+  /* jedna komórka dokładnie na kartkę: skan o innych proporcjach niż A4 nie rozpycha ramki, tylko się przycina */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
   place-items: center; /* napis na środku kartki */
   box-sizing: content-box; /* proporcje A4 liczone dla samej kartki, ramka jest na zewnątrz */
   border: var(--b) solid var(--ink);
@@ -103,11 +106,22 @@
 }
 
 .diploma span {
+  padding-inline: 8%; /* dłuższy napis (np. nazwa stypendium) zawija się, nie dotyka ramki */
   font-size: clamp(0.625rem, 1cqi, 0.875rem);
   font-weight: 500;
+  line-height: 1.8;
   letter-spacing: 0.32em;
+  text-align: center;
   text-transform: uppercase;
   color: var(--paper-text);
+}
+
+/* Skan dyplomu wypełnia kartkę; wewnętrzny cień (::before) leży nad nim */
+.diploma img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .diploma:focus-visible {
@@ -126,6 +140,29 @@
     0 0.375rem 0.625rem rgba(0, 0, 0, 0.3);
 }
 
+/* Tytuł osiągnięcia; rozmiary w em, więc rosną razem z tekstem panelu */
+.note__title {
+  font-family: "Source Serif 4", serif;
+  font-size: 1.35em;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.note__date {
+  margin-top: 0.35em;
+  font-size: 1.1em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: rgba(223, 208, 184, 0.7); /* przygaszony --sand: dobrze czytelny na ciemnym tle */
+}
+
+/* jasna pozioma linia oddzielająca nagłówek od opisu */
+.note__rule {
+  margin-block: 0.9em;
+  border: 0;
+  border-top: 0.0625rem solid rgba(223, 208, 184, 0.35); /* --sand z przezroczystością */
+}
+
 @media (width >= 62rem) {
   .wall {
     /* proporcje kompozycji z Doop, wszystko w cqi */
@@ -135,6 +172,7 @@
     --b: 1.09cqi; /* grubość ramki */
     --p: 15cqi; /* szerokość kartki pionowej */
     --l: 23cqi; /* szerokość kartki poziomej */
+    --zoom: 1.5; /* ile razy kartka rośnie po najechaniu */
   }
 
   .wall__inner {
@@ -147,33 +185,63 @@
     align-items: center;
   }
 
-  .diploma--portrait {
-    width: var(--p);
-  }
-
-  .diploma--landscape {
-    width: var(--l);
-  }
-
   .item {
+    --w: var(--p); /* szerokość kartki */
+    --ratio: 297 / 210; /* wysokość kartki do szerokości */
+    /* szerokość powiększonej kartki: --zoom razy większa, ale cały dyplom z ramką mieści się w 88% wysokości okna */
+    --wz: min(var(--zoom) * var(--w), (88dvh - 2 * var(--b)) / (var(--ratio)));
+    --hz: calc(var(--wz) * (var(--ratio)) + 2 * var(--b)); /* wysokość powiększonego dyplomu z ramką */
+    --grow: calc((var(--wz) - var(--w)) / 2); /* o tyle powiększony dyplom wychodzi z każdej strony */
     z-index: 1;
+    transition: z-index 0.45s linear;
+  }
+
+  .item:has(.diploma--landscape) {
+    --w: var(--l);
+    --ratio: 210 / 297;
+  }
+
+  /* Pole dyplomu trzyma zwykły rozmiar, więc powiększenie nie przesuwa reszty ściany */
+  .item__frame {
+    position: relative;
+    width: calc(var(--w) + 2 * var(--b));
+    height: calc(var(--w) * (var(--ratio)) + 2 * var(--b));
+  }
+
+  /* Dyplom rośnie od środka pola */
+  .diploma {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    translate: -50% -50%;
+    width: var(--w);
     transition:
-      scale 0.35s cubic-bezier(0.2, 0.8, 0.2, 1),
-      z-index 0.45s linear;
+      width 0.45s cubic-bezier(0.2, 0.8, 0.2, 1),
+      box-shadow 0.35s ease;
+  }
+
+  /* Pierwszy rząd rośnie w dół, ostatni w górę: powiększony dyplom nie chowa się pod headerem ani stopką */
+  .row:first-child .diploma {
+    top: 0;
+    translate: -50% 0;
+  }
+
+  .row:last-child .diploma {
+    top: auto;
+    bottom: 0;
+    translate: -50% 0;
   }
 
   /* :focus-within działa też po stuknięciu palcem (dyplom ma tabindex), więc tablet w poziomie też zobaczy opis */
   .item:hover,
   .item:focus-within {
     z-index: 20;
-    scale: 1.07;
-    transition:
-      scale 0.35s cubic-bezier(0.2, 0.8, 0.2, 1),
-      z-index 0s;
+    transition: z-index 0s;
   }
 
   .item:hover .diploma,
   .item:focus-within .diploma {
+    width: var(--wz);
     box-shadow:
       0 0.0625rem 0 rgba(255, 255, 255, 0.08),
       0 2.125rem 3rem -0.5rem rgba(0, 0, 0, 0.6),
@@ -182,9 +250,10 @@
 
   .note {
     --from: -100%; /* skąd startuje panel: zza lewej krawędzi, czyli spod ramki */
+    --tuck: -2rem; /* schowany panel siedzi dalej o zasięg swojego cienia, żeby cień nie wystawał zza ramki */
     position: absolute;
     top: 50%;
-    left: 100%; /* tuż za prawą krawędzią dyplomu */
+    left: calc(100% + var(--grow)); /* tuż za prawą krawędzią powiększonego dyplomu */
     z-index: 1;
     translate: 0 -50%; /* wyśrodkowany w pionie względem dyplomu */
     overflow: hidden; /* chowa panel, dopóki siedzi „za” ramką */
@@ -192,17 +261,33 @@
     pointer-events: none;
   }
 
+  /* środek powiększonego dyplomu w pierwszym i ostatnim rzędzie */
+  .row:first-child .note {
+    top: calc(var(--hz) / 2);
+  }
+
+  .row:last-child .note {
+    top: calc(100% - var(--hz) / 2);
+  }
+
   /* Ostatni dyplom w rzędzie (z prawej): opis wysuwa się w lewo */
   .row > .item:last-child:not(:only-child) .note {
     --from: 100%;
+    --tuck: 2rem;
     left: auto;
-    right: 100%;
+    right: calc(100% + var(--grow));
     padding: 2.5rem 0 2.5rem 2.5rem;
   }
 
   .note__panel {
+    display: flex; /* tekst na środku wysokości panelu */
+    flex-direction: column;
+    justify-content: center;
     width: clamp(15rem, 22cqi, 24rem);
-    transform: translateX(var(--from));
+    min-height: calc(0.75 * var(--hz)); /* 3/4 wysokości powiększonego dyplomu; rośnie, gdy tekst się nie mieści */
+    padding: clamp(1.5rem, 2cqi, 2.25rem);
+    font-size: clamp(1rem, 1.2cqi, 1.375rem);
+    transform: translateX(calc(var(--from) + var(--tuck)));
     transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
@@ -218,49 +303,8 @@
   }
 }
 
+/* Średni ekran i telefon: na ekranie zawsze jeden dyplom z opisem (z marginesem dookoła) */
 @media (width < 62rem) {
-  .row {
-    display: contents; /* rząd przestaje być pudełkiem, dyplomy stają się po prostu kolejnymi elementami listy */
-  }
-}
-
-/* Średni ekran: dyplom z lewej, opis obok, zawsze widoczny (na tablecie nie ma najechania) */
-@media (37.5rem < width < 62rem) {
-  .wall {
-    --b: clamp(0.5rem, 1.4cqi, 0.75rem);
-  }
-
-  .wall__inner {
-    gap: clamp(2.5rem, 7cqi, 4rem);
-    padding: clamp(2.5rem, 7cqi, 4rem) var(--gutter);
-  }
-
-  .item {
-    display: flex;
-    align-items: center; /* opis na wysokości środka dyplomu */
-    justify-content: center; /* para dyplom + opis na środku ściany */
-    gap: clamp(1.25rem, 4cqi, 2.5rem);
-  }
-
-  .item__frame {
-    flex: none; /* dyplom nie zwęża się, miejsce oddaje opis */
-  }
-
-  .diploma--portrait {
-    width: clamp(9rem, 26cqi, 15rem);
-  }
-
-  .diploma--landscape {
-    width: clamp(13rem, 38cqi, 21rem);
-  }
-
-  .note {
-    flex: 0 1 24rem; /* do 24rem szerokości, węższy, gdy brakuje miejsca */
-  }
-}
-
-/* Telefon: każda para dyplom + opis wypełnia jeden ekran (z marginesem dookoła) */
-@media (width <= 37.5rem) {
   html {
     scroll-snap-type: y mandatory; /* przewijanie zatrzymuje się na kolejnych dyplomach */
   }
@@ -273,9 +317,12 @@
     scroll-snap-align: end; /* i zjechać do stopki */
   }
 
+  .row {
+    display: contents; /* rząd przestaje być pudełkiem, dyplomy stają się po prostu kolejnymi elementami listy */
+  }
+
   .wall {
     --m: var(--gutter); /* margines od krawędzi ekranu, ten sam co w headerze */
-    --b: 0.75rem;
   }
 
   .wall__inner {
@@ -284,13 +331,71 @@
   }
 
   .item {
-    container-type: inline-size; /* 1cqw = 1% szerokości pary dyplom + opis */
     display: flex;
-    flex-direction: column;
     justify-content: center; /* dyplom z opisem razem na środku ekranu */
-    gap: 1rem;
     height: calc(100dvh - 2 * var(--m)); /* cały ekran minus margines u góry i u dołu */
     scroll-snap-align: center;
+  }
+}
+
+/* Średni ekran: dyplom z lewej, opis obok, zawsze widoczny (na tablecie nie ma najechania) */
+@media (37.5rem < width < 62rem) {
+  .wall {
+    --b: clamp(0.5rem, 1.4cqi, 0.75rem);
+  }
+
+  .item {
+    container-type: size; /* dla dzieci: 1cqw / 1cqh = 1% miejsca na parę dyplom + opis */
+    --g: clamp(1.25rem, 4cqw, 2.5rem); /* odstęp dyplom–opis */
+    --ratio: 297 / 210; /* wysokość kartki do szerokości */
+    /* szerokość dyplomu z ramką: opis dostaje do 24rem, ale dyplom zawsze co najmniej połowę szerokości;
+       przy niskim ekranie dyplom zwęża się tak, żeby zmieścił się w wysokości */
+    --dw: min(
+      max(50cqw, 100cqw - var(--g) - 24rem),
+      (100cqh - 2 * var(--b)) / (var(--ratio)) + 2 * var(--b)
+    );
+    --dh: calc((var(--dw) - 2 * var(--b)) * (var(--ratio)) + 2 * var(--b)); /* wysokość dyplomu z ramką */
+    align-items: center; /* opis na wysokości środka dyplomu */
+  }
+
+  .item:has(.diploma--landscape) {
+    --ratio: 210 / 297;
+  }
+
+  .item__frame {
+    flex: none; /* dyplom nie zwęża się, miejsce oddaje opis */
+    margin-inline-end: var(--g);
+  }
+
+  .diploma--portrait,
+  .diploma--landscape {
+    width: calc(var(--dw) - 2 * var(--b));
+  }
+
+  .note {
+    flex: 0 1 24rem; /* do 24rem szerokości, węższy, gdy brakuje miejsca */
+  }
+
+  .note__panel {
+    display: flex; /* tekst na środku wysokości panelu */
+    flex-direction: column;
+    justify-content: center;
+    min-height: calc(0.75 * var(--dh)); /* 3/4 wysokości dyplomu; rośnie, gdy tekst się nie mieści */
+    padding: clamp(1.5rem, 3.6cqw, 2.25rem);
+    font-size: clamp(1rem, 2.3cqw, 1.3125rem);
+  }
+}
+
+/* Telefon: opis pod dyplomem */
+@media (width <= 37.5rem) {
+  .wall {
+    --b: 0.75rem;
+  }
+
+  .item {
+    container-type: inline-size; /* 1cqw = 1% szerokości pary dyplom + opis */
+    flex-direction: column;
+    gap: 1rem;
   }
 
   /* Pole na dyplom: tak wysokie, jak dyplom na całą szerokość. Gdy ekran jest za niski,
